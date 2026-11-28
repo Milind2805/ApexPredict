@@ -126,27 +126,26 @@ th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}
 th:nth-child(2),td:nth-child(2){text-align:left}
 th{font-size:.8rem;color:var(--mut);font-weight:600}
 @media(max-width:720px){.cols,.wi{grid-template-columns:1fr}.h2h{grid-template-columns:1fr}.gauge{position:static;display:block;margin:0 auto 8px;max-width:220px}.rows{grid-template-columns:1fr}.big{font-size:2.8rem}.bar .l{width:96px}.trow{grid-template-columns:28px 5px 44px 1fr 56px}.tteam{display:none}}
-/* tabs fade in when you switch */
+
 main section:not([hidden]){animation:rise .45s ease-out backwards}
 
-/* form fields cascade in */
+
 .grid>div{animation:rise .5s ease-out backwards}
 .grid>div:nth-child(2){animation-delay:.06s}.grid>div:nth-child(3){animation-delay:.12s}
 .grid>div:nth-child(4){animation-delay:.18s}.grid>div:nth-child(5){animation-delay:.24s}
 .grid>div:nth-child(6){animation-delay:.3s}
 
-/* buttons: idle pulse + shine on hover */
+
 .go{position:relative;overflow:hidden}
 .go:not(:disabled){animation:pulse 2.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(225,6,0,.45)}50%{box-shadow:0 0 0 10px rgba(225,6,0,0)}}
 .go::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg);transition:left .6s}
 .go:hover:not(:disabled)::after{left:130%}
 
-/* pit-lane streak across the top when the page opens */
+
 body::after{content:"";position:fixed;top:0;left:-35%;width:35%;height:3px;z-index:50;pointer-events:none;background:linear-gradient(90deg,transparent,#fff,#e10600);animation:streak 1.4s cubic-bezier(.6,0,.2,1) .2s both}
 @keyframes streak{to{left:105%}}
 
-/* smoother tilt */
 .dcard{transition:transform .12s ease-out,box-shadow .2s}
 
 .wi{display:grid;grid-template-columns:minmax(180px,260px) 1fr;gap:28px;align-items:center}
@@ -261,7 +260,7 @@ async function loadNextRace() {
     box.innerHTML = `<h3>${esc(r.raceName)} · Round ${esc(r.round)} · ${esc(r.date)}</h3>${badge}
       <p class="sub">Predicted winner: <b>${esc(res.predicted_winner || "none")}</b> · ${wnote}</p>
       ${tower(res.results)}
-      <p class="sub">Each driver's win chance is estimated independently, so the values don't add up to 100%.</p>`;
+      <p class="sub"></p>`;
     box.style.display = "block";
   } catch (err) {
     box.innerHTML = `<p class="sub" style="color:var(--neg)">${esc(err.message || "Couldn't load the next race. If the server was asleep, wait a few seconds and try again.")}</p>`;
