@@ -1,0 +1,13 @@
+{
+  "held_out_seasons": "2022-2025 (each trained only on earlier seasons)",
+  "held_out_races": 92,
+  "prequali_winner_accuracy": 48.9,
+  "championship_leader_accuracy": 50.0,
+  "prequali_race_logloss": 1.448,
+  "postqualifying_race_logloss": 1.129,
+  "quali_avg_position_error": 3.32,
+  "quali_rank_correlation": 0.695,
+  "quali_pole_picked": 38.0,
+  "quali_top3_overlap": 58.7,
+  "note": "Forecasts made before qualifying are much less certain than after it. Track history adds little (about 2 earlier visits per driver per circuit)."
+}
