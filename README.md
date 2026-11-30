@@ -1,9 +1,9 @@
 # ApexPredict
 
-A web app that estimates each driver's chance of winning the next Formula 1 Grand Prix, explains the estimate, and lets you test "what if" scenarios. The model is a logistic regression trained on 2019–2025 races and kept current with live 2026 results.
+**An F1 race winner predictor.** ApexPredict estimates each driver's chance of winning the next Formula 1 Grand Prix, explains the estimate, and lets you test "what if" scenarios. The models are simple, transparent regressions trained on 2019–2025 races and kept current with live 2026 results.
 
 **Live app:** https://apexpredict-app-fronte.vercel.app
-**API:** https://apexpredict-app.onrender.com/docs  *(free tier, the first request can take about a minute to wake the server)*
+**API:** https://f1-race-winner-predictor-app.onrender.com/docs  *(free tier, the first request can take about 30 seconds to wake the server)*
 
 ---
 
@@ -11,7 +11,7 @@ A web app that estimates each driver's chance of winning the next Formula 1 Gran
 
 | Tab / feature | What you get |
 |---|---|
-| **Next race** | One click predicts the upcoming Grand Prix for the whole grid. It pulls the calendar, qualifying results, standings and a weather forecast automatically. Before qualifying it uses championship order as a provisional grid and says so. |
+| **Next race** | One click predicts the upcoming Grand Prix for the whole grid. It pulls the calendar, qualifying results, standings and a weather forecast automatically. Before qualifying it shows a **pre-qualifying forecast** (recent form, recent qualifying and past results at that track) plus a predicted qualifying order; once qualifying results exist it switches to the sharper post-qualifying prediction automatically. |
 | **Custom scenario** | Pick any race, driver and conditions, then see the win probability and a chart of which factors pushed it up or down. |
 | **Head-to-head** | Compare two drivers on the same grid and conditions. |
 | **Race simulator** | Win probability for every car on an editable grid. Probabilities add up to 100% across the field. |
@@ -22,10 +22,11 @@ A web app that estimates each driver's chance of winning the next Formula 1 Gran
 
 1. **Data.** Race results, grid and qualifying positions, rain flag and championship points for 2019–2025 (152 races, 3,035 driver entries), collected with [FastF1](https://docs.fastf1.dev/).
 2. **Features (10).** Grid position, qualifying position, on pole, on front row, championship points before the race, the driver's average finish and points over the last 5 races, the driver's win rate over the last 10, the team's average points over the last 5, and a wet-race flag. Every "recent form" feature uses **only earlier races**.
-3. **Model.** Logistic regression on standardised features. Predictions are normalised within each race so the field adds up to 100%.
-4. **Explanations.** For a linear model, each feature's contribution to the log-odds is exact (coefficient × standardised value), so the "What drove this prediction" chart adds up to the prediction.
-5. **Live form.** The backend rebuilds the recent-form state from the 2025 data and then applies every 2026 race result from the [Jolpica F1 API](https://github.com/jolpica/jolpica-f1), cached for six hours. If the API is unreachable it falls back to end-of-2025 form.
-6. **Shared feature code.** `features.py` is used by both the training script and the live API, so a feature can never be calculated one way in training and another way in production.
+3. **Model.** Logistic regression on standardised features. Predictions are normalised within each race so the field adds up to 100%. This is the **post-qualifying** model, used once the real grid is known.
+4. **Pre-qualifying models.** Before qualifying there is no grid, so two further models use only information that exists beforehand: a logistic regression for the race winner and a ridge regression for the expected qualifying position. Their inputs add the driver's and team's recent qualifying form and **circuit history** (how a driver and team performed at that circuit compared with their own form going in, shrunk towards zero when there are few visits). Renamed circuits such as Brazil / São Paulo are merged so their history is not split.
+5. **Explanations.** For a linear model, each feature's contribution to the log-odds is exact (coefficient × standardised value), so the "What drove this prediction" chart adds up to the prediction.
+6. **Live form.** The backend rebuilds the recent-form state from the 2025 data and then applies every 2026 race result from the [Jolpica F1 API](https://github.com/jolpica/jolpica-f1), cached for six hours. If the API is unreachable it falls back to end-of-2025 form.
+7. **Shared feature code.** `features.py` is used by both the training script and the live API, so a feature can never be calculated one way in training and another way in production.
 
 ## Results
 
@@ -45,6 +46,16 @@ A random guess among 20 drivers scores a race log loss of about 3.0.
 
 **2025 backtest (24 races):** the model picked 14 winners (58.3%), the pole sitter won 16 (66.7%), and the winner was inside the model's top three in all 24.
 
+**Before qualifying (same 92 unseen races):**
+
+| | Result |
+|---|---|
+| Race winner forecast | 48.9% picked (championship leader: 50.0%), race log loss 1.448 |
+| After qualifying, for comparison | 58.7% picked, race log loss 1.129 |
+| Qualifying order forecast | average error 3.32 positions, rank correlation 0.695, top-3 overlap 58.7% |
+
+Qualifying is the most informative single input, so forecasts made before it are much less certain, and the app says so. Circuit history adds very little (about two earlier visits per driver per circuit): log loss improved only from 1.460 to 1.451 in testing. Predicting the grid first and feeding it into the race model was worse than forecasting the race directly, so the app does not do that.
+
 **How to read this.** Pole position is a very strong predictor, and with 24 races one race moves a hit rate by about 4 points. As a single "pick the winner" the model roughly matches the pole sitter. What it adds is a calibrated probability for every driver, which is where the improvement in log loss comes from.
 
 ### Version history
@@ -54,9 +65,9 @@ Version 1 reported **96.4% test accuracy**, which was misleading: only 5% of ent
 ## Limitations
 
 - About 90 test races is a small sample. Differences of a few points in winner accuracy are within noise.
-- The model does not use the circuit, temperatures, tyre strategy, penalties or safety cars. Only the wet-race flag comes from conditions.
+- The post-qualifying model does not use the circuit, temperatures, tyre strategy, penalties or safety cars (only the wet-race flag comes from conditions). Circuit history appears only in the pre-qualifying models.
 - New drivers get neutral "rookie" form until they have results, and a new team uses the median team form.
-- Before qualifying, the Next race card uses championship order as a stand-in for the grid, so its numbers are provisional.
+- Before qualifying, the forecast is much less certain than after it, and the predicted qualifying order is typically about three places off.
 - Predictions are statistical estimates, not guarantees.
 
 ## API
@@ -68,7 +79,8 @@ Version 1 reported **96.4% test accuracy**, which was misleading: only 5% of ent
 | `POST /explain` | Probability plus per-feature contributions |
 | `POST /compare` | Two drivers on the same grid |
 | `GET /grid/{season}` | Default grid with live standings |
-| `POST /simulate` | Normalised win probabilities for a full grid |
+| `POST /simulate` | Normalised win probabilities for a full grid (real qualifying grid) |
+| `POST /forecast` | Pre-qualifying win chances and expected qualifying order for a full grid |
 | `POST /season-projection` | Monte Carlo season projection |
 | `GET /season/{year}/drivers`, `/constructors` | Season analytics |
 | `GET /model/importance`, `/model/shap`, `/model/metrics` | Model details |
@@ -100,6 +112,21 @@ python train_v2.py data/f1_multiyear.csv data
 
 This writes `model_v2.json`, the importance and SHAP files, and `model_metrics.json`, and prints the held-out results.
 
+**Retrain the pre-qualifying models:**
+
+```bash
+cd backend
+python train_prequali.py data/f1_multiyear.csv data
+```
+
+This writes `model_prequali.json`, `model_quali.json` and `prequali_metrics.json`, prints the held-out results, and checks that the live-serving features match training exactly.
+
+**Compare models on unseen seasons** (needs scikit-learn, xgboost and imbalanced-learn):
+
+```bash
+python model_experiment.py backend/data/f1_multiyear.csv
+```
+
 **Regenerate the Backtest tab** (run from the project root):
 
 ```bash
@@ -113,8 +140,9 @@ backend/
   main.py          FastAPI routes
   core.py          prediction, simulation, season projection, live form
   features.py      shared feature engineering and the small linear model
-  train_v2.py      held-out evaluation and final training
-  data/            model_v2.json, f1_multiyear.csv, default_grids.json, metrics and importance files
+  train_v2.py      held-out evaluation and final training (post-qualifying model)
+  train_prequali.py  training for the pre-qualifying race and qualifying models
+  data/            model_v2.json, model_prequali.json, model_quali.json, f1_multiyear.csv, default_grids.json, metrics and importance files
 frontend/
   index.html       the whole UI (vanilla JavaScript)
   backtest.json    2025 backtest results
