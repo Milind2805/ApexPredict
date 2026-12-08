@@ -189,8 +189,8 @@ input[type=range]{accent-color:var(--ink);width:100%}
   <h1><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="20" fill="#fff"/><g fill="#0b0b0f"><rect x="2" y="3" width="7" height="5"/><rect x="16" y="3" width="7" height="5"/><rect x="9" y="8" width="7" height="5"/><rect x="23" y="8" width="7" height="5"/><rect x="2" y="13" width="7" height="5"/><rect x="16" y="13" width="7" height="5"/><rect x="9" y="18" width="7" height="5"/><rect x="23" y="18" width="7" height="5"/></g><rect x="0" y="3" width="2" height="27" fill="#fff"/></svg> ApexPredict</h1>
 
   <div class="stats">
-  <div class="stat"><b data-n="7">0</b><span>Seasons</span></div>
-  <div class="stat"><b data-n="3035">0</b><span>Race entries</span></div>
+  <div class="stat"><b data-n="8">0</b><span>Seasons</span></div>
+  <div class="stat"><b data-n="3541">0</b><span>Race entries</span></div>
   <div class="stat"><b data-n="16">0</b><span>Model features</span></div>
   <div class="stat"><b data-n="5">0</b><span>Analysis tools</span></div>
 </div>
@@ -220,13 +220,14 @@ const pct = x => (x * 100).toFixed(1) + "%";
 const verdict = p => p >= 0.5 ? "<b class='ok'>more likely than not to win</b>"
   : p >= 0.2 ? "<b>a strong contender</b>" : p >= 0.05 ? "<b>an outside chance</b>" : "<b>a long shot</b>";
 let META, GRID = [];
+const SEASON = 2027;
 
 async function loadNextRace() {
   const btn = $("#nextRaceBtn"), box = $("#nextRaceResult");
   btn.disabled = true; btn.textContent = "Loading..."; box.style.display = "none";
   try {
-    if (!CAL.length) CAL = (await jget("/current.json")).RaceTable.Races;
-    if (!GRIDP.length) GRIDP = await api("/grid/2026");
+    if (!CAL.length) CAL = await calendar();
+    if (!GRIDP.length) GRIDP = await api(`/grid/${SEASON}`);
     const today = new Date().toISOString().slice(0, 10);
     const r = CAL.find(x => x.date >= today);
     if (!r) throw new Error("No upcoming race found on the calendar.");
@@ -234,8 +235,8 @@ async function loadNextRace() {
     if (!circuit) throw new Error(r.raceName + " isn't in the model's training data, so it can't be predicted automatically.");
 
     const [q, st, w] = await Promise.allSettled([
-      jget(`/current/${r.round}/qualifying.json`),
-      +r.round > 1 ? jget(`/current/${+r.round - 1}/driverStandings.json`) : Promise.resolve(null),
+      jget(`/${r.season}/${r.round}/qualifying.json`),
+      +r.round > 1 ? jget(`/${r.season}/${+r.round - 1}/driverStandings.json`) : Promise.resolve(null),
       weatherFor(r)
     ]);
     const qr = q.status === "fulfilled" ? (q.value.RaceTable.Races[0]?.QualifyingResults || []) : [];
@@ -357,11 +358,18 @@ const jget = async p => { const r = await fetch(JOLPICA + p); if (!r.ok) throw n
 const NAT = {Dutch:"netherlands", British:"uk", Monegasque:"monaco", Spanish:"spain", Australian:"australia", Canadian:"canada", French:"france", German:"germany", Thai:"thailand", Japanese:"japan", Mexican:"mexico", Finnish:"finland", Danish:"denmark", Chinese:"china", Italian:"italy", Brazilian:"brazil", American:"usa", Argentine:"argentina", "New Zealander":"new zealand"};
 const ctry = s => { s = (s || "").toLowerCase(); return ["united kingdom","great britain","england"].includes(s) ? "uk" : ["united states","united states of america"].includes(s) ? "usa" : s; };
 let CAL = [], afSeq = 0;
+async function calendar(){
+  const today = new Date().toISOString().slice(0, 10);
+  const now = (await jget("/current.json")).RaceTable.Races;
+  if (now.some(r => r.date >= today)) return now;
+  const next = (await jget(`/${SEASON}.json`)).RaceTable.Races;
+  return next.length ? next : now;
+}
 
 async function loadCalendar(){
   const sel = $("#af-race");
   try {
-    CAL = (await jget("/current.json")).RaceTable.Races;
+    CAL = await calendar();
     const today = new Date().toISOString().slice(0, 10);
     let next = CAL.findIndex(r => r.date >= today); if (next < 0) next = CAL.length - 1;
     sel.innerHTML = CAL.map((r, i) => `<option value="${i}"${i === next ? " selected" : ""}>R${r.round} · ${esc(r.raceName)}${r.date >= today ? " (upcoming)" : ""}</option>`).join("");
@@ -388,8 +396,8 @@ async function autoFill(){
   const g = GRIDP.find(x => x.driver === code);
   if (g) setSel($("#p-team"), g.team);
   const [q, st, w] = await Promise.allSettled([
-    jget(`/current/${r.round}/qualifying.json`),
-    +r.round > 1 ? jget(`/current/${+r.round - 1}/driverStandings.json`) : Promise.resolve(null),
+    jget(`/${r.season}/${r.round}/qualifying.json`),
+    +r.round > 1 ? jget(`/${r.season}/${+r.round - 1}/driverStandings.json`) : Promise.resolve(null),
     weatherFor(r)
   ]);
   if (my !== afSeq) return;
@@ -435,7 +443,7 @@ async function loadBacktest(){
       <p class="sub" style="margin:12px 0 0">Pole sitter, race by race</p>${strip("pole_ok")}</div>
     <div class="card"><h2>Race by race</h2><div class="scroll"><table>
       <tr><th>#</th><th>Race</th><th>Model pick</th><th>Winner (model rank)</th><th>Pole</th><th>Model</th><th>Pole</th></tr>${rows}</table></div>
-      <p class="sub">With only ${s.races} races, one race moves a hit rate by about ${(100 / s.races).toFixed(0)} percentage points.${lose} Win probabilities are normalised within each race and were reasonably well calibrated on seasons the model had not seen, but 24 races is too few to judge them precisely.</p></div>`;
+      <p class="sub">With only ${s.races} races, one race moves a hit rate by about ${(100 / s.races).toFixed(0)} percentage points.${lose} Win probabilities are normalised within each race and were reasonably well calibrated on seasons the model had not seen, but ${s.races} races is too few to judge them precisely.</p></div>`;
   } catch (e) {
     box.innerHTML = `<div class="card"><p class="err">Backtest data not found. Run training/backtest_data.py to generate frontend/backtest.json.</p></div>`;
   }
@@ -514,7 +522,7 @@ function drawNow(){
 let GRIDP = [];
 async function liveStandings() {
   try {
-    const d = await jget("/current/driverStandings.json");
+    const d = await jget(`/${SEASON}/driverStandings.json`);
     return d.StandingsTable.StandingsLists[0].DriverStandings;
   } catch (e) { return null; }
 }
@@ -522,7 +530,7 @@ async function liveStandings() {
 async function loadStartGrid(){
   const box = $("#pgrid");
   try {
-    GRIDP = await api("/grid/2026");
+    GRIDP = await api(`/grid/${SEASON}`);
     const live = await liveStandings();
     if (live) {
       const m = Object.fromEntries(live.map(x => [x.Driver.code, {pos: +x.position, pts: +x.points}]));
@@ -530,7 +538,7 @@ async function loadStartGrid(){
       GRIDP.sort((a, b) => (a._pos ?? 999) - (b._pos ?? 999));
       GRIDP.forEach((g, i) => g.position = i + 1);
     }
-    box.innerHTML = `<div class="card"><h2>2026 starting grid</h2><p class="sub">Click a driver to load them into the form above.</p><div class="sgrid">` +
+    box.innerHTML = `<div class="card"><h2>${SEASON} starting grid</h2><p class="sub">Click a driver to load them into the form above.</p><div class="sgrid">` +
       GRIDP.map((x, i) => `<button class="tile" data-i="${i}" style="--team:${teamColor(x.team)};--d:${i * 30}ms"><span class="tp">P${x.position}</span><span class="tc">${esc(x.driver)}</span><span class="tt">${esc(x.team)}</span></button>`).join("") +
       `</div></div>`;
       drawNow();
@@ -685,7 +693,7 @@ loadStartGrid();
   // Head-to-head
   
   $("#h2h").innerHTML = `<div class="card"><div class="cols"><div><h2>Driver A</h2>${entry("a")}</div><div><h2>Driver B</h2>${entry("b", {driver:"NOR", team:"McLaren", grid:2})}</div></div><div style="height:12px"></div>${cond("hc")}<button class="go" id="hgo">Compare drivers</button></div><div id="hout"></div>`;
-  $("#h2h").insertAdjacentHTML("beforeend", `<div class="card"><h2>Classic rivalries</h2><p class="sub">One click loads both drivers from the 2026 grid and runs the comparison.</p><div class="rivals">` +
+  $("#h2h").insertAdjacentHTML("beforeend", `<div class="card"><h2>Classic rivalries</h2><p class="sub">One click loads both drivers from the ${SEASON} grid and runs the comparison.</p><div class="rivals">` +
   [["VER","NOR"],["HAM","LEC"],["RUS","ANT"],["NOR","PIA"],["HAM","RUS"],["VER","HAD"]]
     .map(([a, b]) => `<button class="rv" data-a="${a}" data-b="${b}">${a}<i>VS</i>${b}</button>`).join("") +
   `</div></div>`);
@@ -710,7 +718,7 @@ loadStartGrid();
   });
 
   // Race simulator
-  $("#sim").innerHTML = `<div class="card"><h2>Full-grid simulator</h2><div class="grid"><div><label>Starting grid</label><select id="ss"><option>2026</option><option>2023</option></select></div></div><div style="height:12px"></div>${cond("sc")}<div id="gridrows"></div><button class="go" id="sgo">Simulate race</button></div><div id="sout"></div>`;
+  $("#sim").innerHTML = `<div class="card"><h2>Full-grid simulator</h2><div class="grid"><div><label>Starting grid</label><select id="ss"><option>2027</option><option>2026</option><option>2023</option></select></div></div><div style="height:12px"></div>${cond("sc")}<div id="gridrows"></div><button class="go" id="sgo">Simulate race</button></div><div id="sout"></div>`;
   $("#gridrows").insertAdjacentHTML("beforebegin", `<div class="toolbar"><button class="mini" data-act="reverse">Reverse grid</button><button class="mini" data-act="shuffle">Shuffle</button><button class="mini" data-act="reset">Reset</button></div>`);
   $("#ss").onchange = loadGrid;
   $("#sgo").onclick = e => run(e.target, $("#sout"), async () => {
@@ -722,8 +730,8 @@ loadStartGrid();
   });
 
   // Season projection
-  $("#proj").innerHTML = `<div class="card"><h2>2026 season projection</h2><p class="sub">Monte Carlo simulation of the remaining races. Ctrl/Cmd-click to select several.</p><div class="grid" style="margin-top:12px"><div style="grid-column:1/-1"><label>Remaining races</label><select id="pr" multiple size="8">${opt(META.circuits)}</select></div><div><label>Simulations</label><select id="pn"><option>500</option><option>1000</option><option>2000</option><option>3000</option></select></div></div><button class="go" id="prgo">Run projection</button></div><div id="prout"></div>`;
-  $("#proj").insertAdjacentHTML("beforeend", `<div class="card"><h2>Championship standings now</h2><p class="sub">Current points for the 2026 grid. Select the remaining races above and run the projection to see where each driver is likely to finish.</p><div class="chartbox tall"><canvas id="nowchart"></canvas></div></div>`);
+  $("#proj").innerHTML = `<div class="card"><h2>${SEASON} season projection</h2><p class="sub">Monte Carlo simulation of the remaining races. Ctrl/Cmd-click to select several.</p><div class="grid" style="margin-top:12px"><div style="grid-column:1/-1"><label>Remaining races</label><select id="pr" multiple size="8">${opt(META.circuits)}</select></div><div><label>Simulations</label><select id="pn"><option>500</option><option>1000</option><option>2000</option><option>3000</option></select></div></div><button class="go" id="prgo">Run projection</button></div><div id="prout"></div>`;
+  $("#proj").insertAdjacentHTML("beforeend", `<div class="card"><h2>Championship standings now</h2><p class="sub">Current points for the ${SEASON} grid. Select the remaining races above and run the projection to see where each driver is likely to finish.</p><div class="chartbox tall"><canvas id="nowchart"></canvas></div></div>`);
   $("#prgo").onclick = e => run(e.target, $("#prout"), async () => {
     const races = [...$("#pr").selectedOptions].map(o => o.value);
     if (!races.length) throw new Error("Select at least one remaining race.");

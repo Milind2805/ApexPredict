@@ -8,25 +8,40 @@ import copy
 import requests
 from features import FEATURES, LinearModel, build_frame, feature_row, load_history, LinearRegressor, build_prequali_frame, pre_feature_dict, to_row
 
-STANDINGS_URL = "https://api.jolpi.ca/ergast/f1/current/driverStandings.json"
-RESULTS_URL = "https://api.jolpi.ca/ergast/f1/2026/results.json?limit=1000"
-QUALI_URL = "https://api.jolpi.ca/ergast/f1/2026/qualifying.json?limit=1000"
+API_URL = "https://api.jolpi.ca/ergast/f1"
 
 def _fetch_races(url):
-    r = requests.get(url, timeout=10)
-    r.raise_for_status()
-    return r.json()["MRData"]["RaceTable"]["Races"]
+    """Jolpica returns at most 100 rows per request, and one race can be split across two pages."""
+    races, offset, total = {}, 0, 1
+    while offset < total:
+        r = requests.get(url, params={"limit": 100, "offset": offset}, timeout=10)
+        r.raise_for_status()
+        data = r.json()["MRData"]
+        for race in data["RaceTable"]["Races"]:
+            if race["round"] not in races:
+                races[race["round"]] = race
+                continue
+            for key, value in race.items():
+                if isinstance(value, list):
+                    races[race["round"]][key] += value
+        offset, total = offset + 100, int(data["total"])
+        time.sleep(0.3)
+    return [races[k] for k in sorted(races, key=int)]
+
 _cache = {"time": 0, "data": None}
 
-def fetch_live_standings(ttl=3600):
+def fetch_live_standings(season, ttl=3600):
     """Returns {driver_code: (position, points)}, or None only if it has never succeeded."""
     now = time.time()
     if _cache["data"] and now - _cache["time"] < ttl:
         return _cache["data"]
     try:
-        r = requests.get(STANDINGS_URL, timeout=10)
+        r = requests.get(f"{API_URL}/{season}/driverStandings.json", timeout=10)
         r.raise_for_status()
-        rows = r.json()["MRData"]["StandingsTable"]["StandingsLists"][0]["DriverStandings"]
+        lists = r.json()["MRData"]["StandingsTable"]["StandingsLists"]
+        if not lists:                                    # season not started yet
+            return None
+        rows = lists[0]["DriverStandings"]
         data = {row["Driver"]["code"]: (int(row["position"]), float(row["points"])) for row in rows}
     except Exception as err:
         print("standings fetch failed:", repr(err))      # shows up in the Render logs
@@ -46,7 +61,7 @@ TEAM_DISPLAY_ALIAS = {
     "RB": "Racing Bulls",
     "Alfa Romeo": "Audi",
     "Kick Sauber": "Audi",
-    "Alfa Romeo Racing": "Cadillac",
+    "Alfa Romeo Racing": "Audi",
 }
 
 
@@ -57,14 +72,14 @@ def _records(df: pd.DataFrame) -> list:
 
 class F1Engine:
     def get_state(self, ttl=6 * 3600):
-        """(form tracker, qualifying/track tracker) = end-of-2025 state + every 2026 race so far."""
+        """(form tracker, qualifying/track tracker) = CSV history + every race of the live season so far."""
         cache = self._live_tracker
         if cache["state"] is not None and time.time() < cache["expires"]:
             return cache["state"]
         state, ok = (self.base_tracker, self.base_qt), False
         try:
-            races = _fetch_races(RESULTS_URL)
-            quali = _fetch_races(QUALI_URL)
+            races = _fetch_races(f"{API_URL}/{self.live_season}/results.json")
+            quali = _fetch_races(f"{API_URL}/{self.live_season}/qualifying.json")
             qpos = {(q["round"], x["Driver"]["code"]): int(x["position"])
             for q in quali for x in q["QualifyingResults"]}
             t, qt = copy.deepcopy(self.base_tracker), copy.deepcopy(self.base_qt)
@@ -110,6 +125,7 @@ class F1Engine:
         raw_teams = self.df["TeamName"].unique()
         self.teams = sorted({TEAM_DISPLAY_ALIAS.get(t, t) for t in raw_teams})
         self.years = sorted(int(y) for y in self.df["Year"].unique()) 
+        self.live_season = self.years[-1] + 1
                                                                
     def forecast(self, circuit, entries, rainfall=False):
         """Before qualifying: win chances (sum to 100%) and an expected qualifying order."""
@@ -183,13 +199,13 @@ class F1Engine:
         return prob >= 0.5, prob, contribs
         
     # ── Grid simulator ────────────────────────────────────────
-    def current_grid(self, season: str = "2026") -> list:
-        """The JSON decides WHO is on the grid; the live API (2026 only)
+    def current_grid(self, season: str) -> list:
+        """The JSON decides WHO is on the grid; the live API (live season only)
         decides their points and order. Falls back to the JSON if offline."""
         if season not in self.default_grids:
             raise ValueError(f"No default grid for {season}")
         rows = [dict(r) for r in self.default_grids[season]]
-        live = fetch_live_standings() if season == "2026" else None
+        live = fetch_live_standings(season) if season == str(self.live_season) else None
         if not live:
             return rows
         for r in rows:
@@ -242,26 +258,26 @@ class F1Engine:
     POINTS = np.array([25, 18, 15, 12, 10, 8, 6, 4, 2, 1], dtype=float)
 
     def project_season(self, remaining_races, n_sims=500, seed=None):
-        """Monte Carlo projection of the 2026 standings.
+        """Monte Carlo projection of the live season standings.
 
         Same logic as the Streamlit tab, vectorised: for each race, ONE batched
         model call covers every simulation and driver. Finishing orders are drawn
         from Plackett-Luce via the Gumbel-max trick (identical distribution to
         sequential weighted sampling without replacement).
         """
-        grid = self.current_grid("2026")
+        grid = self.current_grid(str(self.live_season))
         names = [r["driver"] for r in grid]
         D, S = len(grid), int(n_sims)
         rng = np.random.default_rng(seed)
 
         current = np.array([r["points"] for r in grid], dtype=float)
 
-        # Recent form (2025 averages); neutral midfield guess for rookies
+        # Last full season averages; neutral midfield guess for rookies
         form_grid = np.full(D, 12.0)
         form_quali = np.full(D, 12.0)
         tracker = self.get_tracker()
         for i, drv in enumerate(names):
-            rows = self.df[(self.df["Abbreviation"] == drv) & (self.df["Year"] == 2025)]
+            rows = self.df[(self.df["Abbreviation"] == drv) & (self.df["Year"] == self.years[-1])]
             if len(rows):
                 form_grid[i] = rows["GridPosition"].mean()
                 form_quali[i] = rows["QualiPosition"].mean()

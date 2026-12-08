@@ -10,7 +10,7 @@ print(contribs)
 logit = e.model.intercept + sum(contribs.values())
 print(1 / (1 + math.exp(-logit)))
 
-grid = e.default_grid(2026)
+grid = e.default_grid(2027)
 entries = [{"driver": r["driver"], "team": r["team"], "grid_position": r["position"],
             "quali_position": r["position"], "standing_points": r["points"], "home_race": False}
            for r in grid]

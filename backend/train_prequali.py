@@ -2,7 +2,7 @@
 
     python train_prequali.py [path/to/f1_multiyear.csv] [output_dir]      (features.py in the same folder)
 
-1. Honest evaluation: each test season (2022-2025) is predicted by models trained only on earlier seasons.
+1. Honest evaluation: each test season (2022 onwards) is predicted by models trained only on earlier seasons.
 2. Checks that the live-serving feature code gives exactly the same features as training.
 3. Final fit on every season. Writes model_prequali.json (race winner before qualifying),
    model_quali.json (expected qualifying position) and prequali_metrics.json.
@@ -18,18 +18,19 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.preprocessing import StandardScaler
 
 from features import (PRE_FEATURES, QUALI_FEATURES, LABELS, FormTracker, QualiTrackTracker, build_frame,
-                      build_prequali_frame, history_rows, load_history, pre_feature_dict)
+                      build_prequali_frame, history_rows, load_history, past_circuit, pre_feature_dict)
 
 warnings.filterwarnings("ignore")
 CSV = sys.argv[1] if len(sys.argv) > 1 else "f1_multiyear.csv"
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else ".")
 OUT.mkdir(parents=True, exist_ok=True)
-TEST_YEARS = [2022, 2023, 2024, 2025]
 C_RACE, ALPHA_QUALI = 0.5, 10.0
 
 hist = load_history(CSV)
 base, _ = build_frame(hist)
 frame, _ = build_prequali_frame(base)
+TEST_YEARS = list(range(2022, int(frame["Year"].max()) + 1))
+POST_LOGLOSS = json.loads((OUT / "model_metrics.json").read_text())["held_out_race_logloss"]
 print(f"Loaded {len(frame)} driver-rows from {frame['race_id'].nunique()} races")
 
 
@@ -84,7 +85,7 @@ for _, g in quali_h.groupby("race_id"):
 
 print(f"\nPRE-QUALIFYING RACE FORECAST, unseen seasons {TEST_YEARS} ({n_races} races)")
 print(f"  winner picked correctly : {100 * win_acc:.1f}%   (championship leader: {100 * leader:.1f}%)")
-print(f"  race log loss           : {logloss:.3f}   (after qualifying: 1.129; random guess ~ {np.log(20):.2f})")
+print(f"  race log loss           : {logloss:.3f}   (after qualifying: {POST_LOGLOSS}; random guess ~ {np.log(20):.2f})")
 print("\n  Calibration (predicted vs actual win rate):")
 print(calib.to_string())
 print(f"\nQUALIFYING PREDICTION, same seasons")
@@ -98,8 +99,8 @@ sc, m, med = fit(frame, PRE_FEATURES, "race")
 ft, qt = FormTracker(), QualiTrackTracker()
 checked = bad = 0
 for ro, race in hist.groupby("race_order"):
-    circuit = race["Race"].iloc[0]
-    if ro in (30, 90, 140):
+    circuit = past_circuit(race["Race"].iloc[0], race["Year"].iloc[0])
+    if ro in (30, 90, 140, 165):
         ranks = race["StandingPoints"].rank(ascending=False, method="min").values
         for (_, r), rk in zip(race.iterrows(), ranks):
             d = pre_feature_dict(ft, qt, circuit, r["Abbreviation"], r["TeamName"],
@@ -134,7 +135,7 @@ metrics = {
     "prequali_winner_accuracy": round(100 * win_acc, 1),
     "championship_leader_accuracy": round(100 * leader, 1),
     "prequali_race_logloss": round(float(logloss), 3),
-    "postqualifying_race_logloss": 1.129,
+    "postqualifying_race_logloss": POST_LOGLOSS,
     "quali_avg_position_error": round(float(np.mean(mae)), 2),
     "quali_rank_correlation": round(float(np.nanmean(rho)), 3),
     "quali_pole_picked": round(100 * float(np.mean(pole)), 1),

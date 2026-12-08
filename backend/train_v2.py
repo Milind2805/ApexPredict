@@ -2,7 +2,7 @@
 
     python train_v2.py [path/to/f1_multiyear.csv] [output_dir]
 
-1. Honest evaluation: for each of 2022-2025, train on EARLIER seasons only and score
+1. Honest evaluation: for each season from 2022, train on EARLIER seasons only and score
    the race-level predictions (winner picked, log loss, Brier, calibration).
 2. Final model: train on every season in the CSV.
 3. Writes model_v2.json, f1_feature_importance.json, f1_shap_values.json, model_metrics.json.
@@ -24,11 +24,11 @@ warnings.filterwarnings("ignore")
 CSV = sys.argv[1] if len(sys.argv) > 1 else "f1_multiyear.csv"
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else ".")
 OUT.mkdir(parents=True, exist_ok=True)
-TEST_YEARS = [2022, 2023, 2024, 2025]
 C = 0.5
 
 df = load_history(CSV)
 frame, _ = build_frame(df)
+TEST_YEARS = list(range(2022, int(frame["Year"].max()) + 1))
 print(f"Loaded {len(frame)} driver-rows from {frame['race_id'].nunique()} races "
       f"({int(frame['Year'].min())}-{int(frame['Year'].max())})")
 
@@ -113,7 +113,7 @@ metrics = {
     "held_out_race_logloss": round(float(logloss), 3),
     "held_out_brier": round(float(brier), 3),
     "held_out_races": int(n_races),
-    "note": "Evaluated per race on seasons the model had not seen. Small sample (about 90 races).",
+    "note": "Evaluated per race on seasons the model had not seen. Small sample (about 115 races).",
 }
 (OUT / "model_metrics.json").write_text(json.dumps(metrics, indent=2))
 

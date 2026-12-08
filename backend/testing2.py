@@ -1,6 +1,6 @@
 from core import F1Engine
 e = F1Engine()
-grid = e.default_grid(2026)
+grid = e.default_grid(2027)
 entries = [{"driver": r["driver"], "team": r["team"], "standing_points": r["points"]} for r in grid]
 res = e.forecast("Qatar Grand Prix", entries, False)
 print(sum(r["win_probability"] for r in res))                                       # about 1.0

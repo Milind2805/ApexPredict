@@ -201,11 +201,21 @@ CIRCUIT_ALIAS = {
     "Brazilian Grand Prix": "São Paulo Grand Prix",        # Interlagos
     "Styrian Grand Prix": "Austrian Grand Prix",           # Red Bull Ring
     "70th Anniversary Grand Prix": "British Grand Prix",   # Silverstone
+    "Barcelona-Catalunya Grand Prix": "Barcelona Grand Prix",
 }
 
 
 def canon_circuit(name: str) -> str:
     return CIRCUIT_ALIAS.get(name, name)
+
+
+def past_circuit(name: str, year: int) -> str:
+    """Race names that moved to a different track, so history stays with the right one."""
+    if name == "Spanish Grand Prix" and year < 2026:       # Barcelona until 2025, Madrid since
+        return "Barcelona Grand Prix"
+    if name == "Bahrain Grand Prix" and year == 2026:      # 2026 race was held at Sepang
+        return "Malaysian Grand Prix"
+    return name
 
 
 class QualiTrackTracker:
@@ -273,7 +283,7 @@ def build_prequali_frame(frame: pd.DataFrame):
     parts = []
     for _, race in frame.groupby("race_order", sort=True):
         race = race.copy()
-        circuit = race["Race"].iloc[0]
+        circuit = past_circuit(race["Race"].iloc[0], race["Year"].iloc[0])
         feats = [qt.features(circuit, a, t) for a, t in zip(race["Abbreviation"], race["TeamName"])]
         for k in ("q_form5", "team_q_form5", "trk_q_resid_s", "trk_f_resid_s", "trk_team_q_resid_s", "trk_visits"):
             race[k] = [f[k] for f in feats]

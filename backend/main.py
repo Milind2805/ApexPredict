@@ -93,10 +93,6 @@ def predict(req: PredictRequest, request: Request):
         "driver": req.driver,
         "predicted_win": pred,
         "win_probability": round(prob, 4),
-        "note": (
-            "Cadillac has no historical F1 data; a midfield team is used as a rough proxy."
-            if req.team == "Cadillac" else None
-        ),
     }
 
 @app.post("/compare")
